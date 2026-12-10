@@ -4,10 +4,10 @@ name: update
 # older one, opens a pull request that moves the formula to it. Nobody has to
 # remember the tap after a release.
 #
-# The pull request is one commit on the branch update/differently, made
-# through GitHub's API so that GitHub signs it: the ruleset on main wants
-# signed commits. A later release replaces that commit and the pull request
-# follows.
+# The pull request is one commit on the branch update/differently. The
+# commit is made through GitHub's API so that GitHub signs it, because the
+# ruleset on main wants signed commits. A later release replaces that commit
+# and the pull request follows.
 #
 # Who opens the pull request decides who can approve it:
 #

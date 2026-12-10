@@ -60,7 +60,7 @@ The `update` workflow merges the app's pull request at its next run after the ap
 
 ## When the tap falls behind
 
-Look for an open pull request from `update/differently` first. One whose check failed stays open until someone runs the check again. One that a person closed is not opened again for the same release: reopen it, or delete the branch.
+Look for an open pull request from `update/differently` first. One whose check failed stays open until someone runs the check again. One that a person closed is not opened again for the same release. Reopen it, or delete the branch.
 
 Then look at the Actions tab. GitHub turns a schedule off in a public repository after 60 days without activity there. Enable the `update` workflow again and run it.
 
