@@ -3,27 +3,27 @@ class Differently < Formula
   homepage "https://different-ai.github.io/differently/"
   license "Apache-2.0"
 
-  tag = "v0.1.0-rc.10"
+  tag = "v0.1.0-rc.11"
 
   on_macos do
     on_arm do
       url "https://github.com/different-ai/differently/releases/download/#{tag}/differently_#{tag}_darwin_arm64.tar.gz"
-      sha256 "ccda9ea5a6e3abd0e72204e011ec40d971696f9e081a20fed2cf9016a05ad5d2"
+      sha256 "06b67e6c409207b854a78a5057fc29f61b431ece3db626c12e5b5beee71c8686"
     end
     on_intel do
       url "https://github.com/different-ai/differently/releases/download/#{tag}/differently_#{tag}_darwin_amd64.tar.gz"
-      sha256 "9b421aebd8e838205b0d736bf9c1cbf8ec47ece05a779db12f83f80d25c2b70c"
+      sha256 "5ec21c732626acc21563f19c9d8df6a777ebe27d4232af261b473b104e2ffaca"
     end
   end
 
   on_linux do
     on_arm do
       url "https://github.com/different-ai/differently/releases/download/#{tag}/differently_#{tag}_linux_arm64.tar.gz"
-      sha256 "83d6c8edd81cc873025900d1973531d9de636903050249622d61021150c47a1e"
+      sha256 "9bb184b08cc78f51607a5e5d2e20fc87e63bae893dcc8a0918c1464bc7d427d8"
     end
     on_intel do
       url "https://github.com/different-ai/differently/releases/download/#{tag}/differently_#{tag}_linux_amd64.tar.gz"
-      sha256 "0ab262cbc46bfd85bdc0ca1dd842987f7e3c116c3d55459c46fe576f8e12525f"
+      sha256 "f4e2998ba7a9bace3c514c9d9e8979699ea380da01be97a0a18586562e7e20c8"
     end
   end
 
