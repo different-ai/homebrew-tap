@@ -8,7 +8,7 @@ differently --version
 differently-server version
 ```
 
-The formula packages Differently [v0.1.0-rc.10](https://github.com/different-ai/differently/releases/tag/v0.1.0-rc.10). See the [quickstart](https://different-ai.github.io/differently/docs/guides/quickstart/) to run your first sandbox.
+The formula packages Differently [v0.1.0-rc.1](https://github.com/different-ai/differently/releases/tag/v0.1.0-rc.1). See the [quickstart](https://different-ai.github.io/differently/docs/guides/quickstart/) to run your first sandbox.
 
 To upgrade when the tap publishes a newer version, run `brew update` followed by `brew upgrade different-ai/tap/differently`.
 
