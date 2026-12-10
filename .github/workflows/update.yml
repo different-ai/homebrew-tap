@@ -1,0 +1,169 @@
+name: update
+
+# Finds the newest release of Differently and, when the formula names an
+# older one, opens a pull request that moves the formula to it. Nobody has to
+# remember the tap after a release.
+#
+# The pull request is one commit on the branch update/differently. The
+# commit is made through GitHub's API so that GitHub signs it, because the
+# ruleset on main wants signed commits. A later release replaces that commit
+# and the pull request follows.
+#
+# Who opens the pull request decides who can approve it:
+#
+#   - With no setup, this workflow's own token opens it. The check workflow
+#     cannot approve it then, since GitHub lets nobody approve their own pull
+#     request. A person approves and merges it. This workflow's own token
+#     never merges.
+#   - With the updater app set up (the variable UPDATER_CLIENT_ID and the
+#     secret UPDATER_PRIVATE_KEY, see the README), the app opens it, the
+#     check workflow approves it when it passes, and this workflow merges it
+#     as the app once the rules of the default branch allow.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to package, such as v0.1.0. Empty means the newest.
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: update
+
+jobs:
+  update:
+    name: follow the newest release
+    runs-on: ubuntu-latest
+    steps:
+      - name: sign in as the updater app, when one is set up
+        id: app
+        if: vars.UPDATER_CLIENT_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.UPDATER_CLIENT_ID }}
+          private-key: ${{ secrets.UPDATER_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v7
+
+      - name: rewrite the formula for the release
+        id: formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          tag=$(scripts/update-formula.sh ${TAG:+"$TAG"})
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          if git diff --quiet; then
+            echo "::notice::The formula already packages $tag."
+          else
+            git diff
+            echo "changed=true" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: open or update the pull request
+        id: pr
+        if: steps.formula.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          BY_APP: ${{ steps.app.outputs.token != '' }}
+          TAG: ${{ steps.formula.outputs.tag }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.ref_name }}
+          BRANCH: update/differently
+        run: |
+          set -o pipefail
+          title="chore: package $TAG"
+
+          # One commit on top of the base, holding the two rewritten files.
+          tree=$(jq -n --arg base "$(git rev-parse 'HEAD^{tree}')" \
+            --rawfile formula Formula/differently.rb --rawfile readme README.md '{
+              base_tree: $base,
+              tree: [
+                {path: "Formula/differently.rb", mode: "100644", type: "blob", content: $formula},
+                {path: "README.md", mode: "100644", type: "blob", content: $readme}
+              ]
+            }' | gh api "repos/$REPO/git/trees" --input - --jq .sha)
+          head=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f 1)
+          if [ -n "$head" ] && [ "$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)" = "$tree" ]; then
+            echo "the branch $BRANCH already holds this update"
+          else
+            message="$title
+
+          Differently published $TAG. The tag, the four checksums and the README
+          link are what scripts/update-formula.sh wrote from that release's
+          checksums.txt."
+            commit=$(jq -n --arg message "$message" --arg tree "$tree" --arg parent "$(git rev-parse HEAD)" \
+              '{message: $message, tree: $tree, parents: [$parent]}' |
+              gh api "repos/$REPO/git/commits" --input - --jq .sha)
+            if [ -n "$head" ]; then
+              gh api --method PATCH "repos/$REPO/git/refs/heads/$BRANCH" -f sha="$commit" -F force=true --silent
+            else
+              gh api "repos/$REPO/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$commit" --silent
+            fi
+            head=$commit
+            echo "pushed=true" >>"$GITHUB_OUTPUT"
+          fi
+
+          if [ "$BY_APP" = true ]; then
+            approval="The \`check\` workflow approves this pull request when it passes, because it only moves the formula to a newer release. The \`update\` workflow then merges it."
+          else
+            approval="The workflow's own token opened this pull request, so GitHub does not let the \`check\` workflow approve it. It needs one approving review from a person."
+          fi
+          body="## What is this about?
+
+          Differently published [$TAG](https://github.com/different-ai/differently/releases/tag/$TAG). This moves the formula to it.
+
+          ## What problem does it solve?
+
+          \`brew install different-ai/tap/differently\` installs the release the formula names. Until this merges, that is the release before.
+
+          The \`update\` workflow wrote the change with \`scripts/update-formula.sh\`: the tag, the four checksums from the release's \`checksums.txt\`, and the release link in the README.
+
+          ## How was it tested?
+
+          The \`check\` workflow compares the formula with the release, installs it on macOS and Linux, and runs \`brew test\`, \`brew style\` and \`brew audit --strict\`. Its result is on this pull request.
+
+          $approval"
+
+          # A pull request a person closed for this same commit stays closed.
+          prs=$(gh pr list --repo "$REPO" --head "$BRANCH" --base "$BASE" --state all \
+            --json number,state,headRefOid --jq "[.[] | select(.state == \"OPEN\" or .headRefOid == \"$head\")]")
+          number=$(jq -r '[.[] | select(.state == "OPEN")][0].number // empty' <<<"$prs")
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --repo "$REPO" --title "$title" --body "$body" >/dev/null
+          elif [ "$(jq length <<<"$prs")" != 0 ]; then
+            echo "::warning::A pull request for this update was closed without merging. Reopen it, or delete the branch $BRANCH to have a new one opened."
+            exit 0
+          else
+            gh pr create --repo "$REPO" --base "$BASE" --head "$BRANCH" --title "$title" --body "$body" >/dev/null
+            number=$(gh pr list --repo "$REPO" --head "$BRANCH" --base "$BASE" --state open --json number --jq '.[0].number')
+          fi
+          echo "number=$number" >>"$GITHUB_OUTPUT"
+          echo "::notice::$title is pull request #$number."
+
+          # The app's pull request is merged here, never one this workflow's
+          # own token opened, and only into the default branch, whose rules
+          # decide. `--auto` merges at once when the rules already allow it,
+          # as they do at the run after the approval. Before that it asks
+          # GitHub to merge when they allow, which the repository must have
+          # turned on. Where it has not, this fails and the next run merges.
+          if [ "$BY_APP" = true ] && [ "$BASE" = "$(gh api "repos/$REPO" --jq .default_branch)" ]; then
+            gh pr merge "$number" --repo "$REPO" --squash --auto --match-head-commit "$head" ||
+              echo "::notice::Pull request #$number is not merged yet. The next run merges it once it is approved."
+          fi
+
+      # GitHub holds the workflows of a pull request that this workflow's own
+      # token opened until a person lets them run, so the check is started
+      # here. The app's pull request starts it by itself.
+      - name: start the check on the branch
+        if: steps.pr.outputs.pushed == 'true' && steps.app.outputs.token == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run check.yml --repo "$GITHUB_REPOSITORY" --ref update/differently

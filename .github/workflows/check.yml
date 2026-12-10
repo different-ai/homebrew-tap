@@ -1,0 +1,104 @@
+name: check
+
+# Checks the formula of a pull request: that it is the release it names, and
+# that it installs. The update workflow also starts it on the branch it
+# pushes, because GitHub holds the workflows of a pull request that a
+# workflow's own token opened until a person lets them run.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: formula matches its release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: the scripts pass their tests
+        run: scripts/test.sh
+      - name: the tag, the four checksums and the README link are the release's
+        run: scripts/update-formula.sh --check "$(sed -n 's/^  tag = "\(.*\)"$/\1/p' Formula/differently.rb)"
+
+  install:
+    name: install on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # Puts this checkout in the place of the published tap, so the commands
+      # below install the pull request's formula. `stable` gives the Homebrew
+      # release people have, not its development branch.
+      - uses: Homebrew/actions/setup-homebrew@main
+        with:
+          stable: true
+      - run: brew install different-ai/tap/differently
+      - run: brew test different-ai/tap/differently
+      - run: brew style different-ai/tap/differently
+      - run: brew audit --strict different-ai/tap/differently
+      - name: both programs print the formula's version
+        run: |
+          tag=$(sed -n 's/^  tag = "\(.*\)"$/\1/p' Formula/differently.rb)
+          packaged=$(brew info --json=v2 different-ai/tap/differently | jq -r '.formulae[0].versions.stable')
+          echo "the formula names $tag and Homebrew packages $packaged"
+          [ "v$packaged" = "$tag" ]
+          # A whole word must equal the tag: v0.1.0-rc.1 is part of v0.1.0-rc.10.
+          differently --version | tee /dev/stderr | tr -s ' \t(),' '\n' | grep -qxF "$tag"
+          differently-server version | tee /dev/stderr | tr -s ' \t(),' '\n' | grep -qxF "$tag"
+
+  # Approves a pull request that only moves the formula to a newer release,
+  # once the jobs above passed, so that update meets the one-approval rule of
+  # the organization's ruleset without waiting for a person. The rule is
+  # scripts/is-release-update.sh, read from the base branch, not from the pull
+  # request. Any other pull request waits for a person. So does one that a
+  # workflow's own token opened, because GitHub lets nobody approve their own.
+  # Forks are never approved. The approval comes from github-actions, which
+  # did not push the commits, so it counts as an approval after the last push.
+  approve:
+    name: approve a release update
+    needs: [release, install]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: approve when the pull request is a release update and nothing else
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! git cat-file -e "$BASE:scripts/is-release-update.sh" 2>/dev/null; then
+            echo "::notice::Not approved: the base branch has no rule to judge with. A person reviews this pull request."
+            exit 0
+          fi
+          rule="$RUNNER_TEMP/base"
+          mkdir -p "$rule"
+          git archive "$BASE" scripts | tar -x -C "$rule"
+          if ! tag=$("$rule/scripts/is-release-update.sh" "$BASE"); then
+            echo "::notice::Not approved: this is more than a release update. A person reviews this pull request."
+            exit 0
+          fi
+          if [ "$(gh pr view "$PR" --repo "$REPO" --json headRefOid --jq .headRefOid)" != "$HEAD" ]; then
+            echo "the pull request moved on since this run; the next run decides"
+            exit 0
+          fi
+          gh pr review "$PR" --repo "$REPO" --approve --body "This pull request only moves the formula to $tag. At $HEAD the tag, the four checksums and the README link are what \`scripts/update-formula.sh\` writes from that release's \`checksums.txt\`, and the formula installed and passed \`brew test\`, \`brew style\` and \`brew audit --strict\` on macOS and Linux. The check approved it; no person read it."
