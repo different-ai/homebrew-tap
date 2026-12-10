@@ -13,11 +13,12 @@ name: update
 #
 #   - With no setup, this workflow's own token opens it. The check workflow
 #     cannot approve it then, since GitHub lets nobody approve their own pull
-#     request. A person approves and merges it.
+#     request. A person approves and merges it. This workflow's own token
+#     never merges.
 #   - With the updater app set up (the variable UPDATER_CLIENT_ID and the
 #     secret UPDATER_PRIVATE_KEY, see the README), the app opens it, the
-#     check workflow approves it when it passes, and GitHub merges it when
-#     the repository allows auto-merge.
+#     check workflow approves it when it passes, and this workflow merges it
+#     as the app once the rules of the default branch allow.
 on:
   # Trial only: main never gets this trigger. It runs the workflow from this
   # scratch branch, which GitHub does for neither a schedule nor a
@@ -116,7 +117,7 @@ jobs:
           fi
 
           if [ "$BY_APP" = true ]; then
-            approval="The \`check\` workflow approves this pull request when it passes, because it only moves the formula to a newer release."
+            approval="The \`check\` workflow approves this pull request when it passes, because it only moves the formula to a newer release. The \`update\` workflow then merges it."
           else
             approval="The workflow's own token opened this pull request, so GitHub does not let the \`check\` workflow approve it. It needs one approving review from a person."
           fi
@@ -152,10 +153,16 @@ jobs:
           echo "number=$number" >>"$GITHUB_OUTPUT"
           echo "::notice::$title is pull request #$number."
 
-          # GitHub merges it once it is approved, where the repository allows
-          # auto-merge. Where it does not, a person merges it.
-          gh pr merge "$number" --repo "$REPO" --auto --squash ||
-            echo "::notice::Auto-merge is not on for pull request #$number. A person merges it."
+          # The app's pull request is merged here, never one this workflow's
+          # own token opened, and only into the default branch, whose rules
+          # decide. `--auto` merges at once when the rules already allow it,
+          # as they do at the run after the approval. Before that it asks
+          # GitHub to merge when they allow, which the repository must have
+          # turned on. Where it has not, this fails and the next run merges.
+          if [ "$BY_APP" = true ] && [ "$BASE" = "$(gh api "repos/$REPO" --jq .default_branch)" ]; then
+            gh pr merge "$number" --repo "$REPO" --squash --auto --match-head-commit "$head" ||
+              echo "::notice::Pull request #$number is not merged yet. The next run merges it once it is approved."
+          fi
 
       # GitHub starts no workflow for a pull request that this workflow's own
       # token opened, so the check is started here. The app's pull request
