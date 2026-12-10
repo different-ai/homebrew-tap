@@ -159,9 +159,9 @@ jobs:
               echo "::notice::Pull request #$number is not merged yet. The next run merges it once it is approved."
           fi
 
-      # GitHub starts no workflow for a pull request that this workflow's own
-      # token opened, so the check is started here. The app's pull request
-      # starts it by itself.
+      # GitHub holds the workflows of a pull request that this workflow's own
+      # token opened until a person lets them run, so the check is started
+      # here. The app's pull request starts it by itself.
       - name: start the check on the branch
         if: steps.pr.outputs.pushed == 'true' && steps.app.outputs.token == ''
         env:

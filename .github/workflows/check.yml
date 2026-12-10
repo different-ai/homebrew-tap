@@ -1,9 +1,9 @@
 name: check
 
 # Checks the formula of a pull request: that it is the release it names, and
-# that it installs. The update workflow starts it by hand on the branch it
-# pushes, because GitHub starts no workflow for a pull request that a
-# workflow's own token opened.
+# that it installs. The update workflow also starts it on the branch it
+# pushes, because GitHub holds the workflows of a pull request that a
+# workflow's own token opened until a person lets them run.
 on:
   pull_request:
   workflow_dispatch:
