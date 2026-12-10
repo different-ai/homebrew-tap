@@ -19,6 +19,11 @@ name: update
 #     check workflow approves it when it passes, and GitHub merges it when
 #     the repository allows auto-merge.
 on:
+  # Trial only: main never gets this trigger. It runs the workflow from this
+  # scratch branch, which GitHub does for neither a schedule nor a
+  # workflow_dispatch of a workflow that is not on the default branch yet.
+  push:
+    branches: [trial/base]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
